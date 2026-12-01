@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { raceSplashGate, waitForActiveProjectContext } from './splash-gate';
+import { raceSplashGate, waitForActiveProjectContext, waitForSplashGate } from './splash-gate';
 
 describe('raceSplashGate', () => {
   beforeEach(() => {
@@ -77,5 +77,72 @@ describe('waitForActiveProjectContext', () => {
     ).resolves.toBeUndefined();
 
     expect(hydrateProjectContext).toHaveBeenCalledWith('project-id');
+  });
+});
+
+describe('waitForSplashGate', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('holds the splash past the view timeout while appReady is pending, then resolves ready', async () => {
+    let resolveAppReady: () => void = () => {};
+    const appReady = new Promise<void>((resolve) => {
+      resolveAppReady = resolve;
+    });
+    let settled = false;
+    const outcome = waitForSplashGate({
+      appReady,
+      viewConditions: [Promise.resolve()],
+      timeoutMs: 3000,
+    }).then((result) => {
+      settled = true;
+      return result;
+    });
+
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(settled).toBe(false);
+
+    resolveAppReady();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(true);
+    await expect(outcome).resolves.toBe('ready');
+  });
+
+  it('bounds viewConditions with timeoutMs after appReady resolves', async () => {
+    let resolveAppReady: () => void = () => {};
+    const appReady = new Promise<void>((resolve) => {
+      resolveAppReady = resolve;
+    });
+    const never = new Promise<void>(() => {});
+
+    const outcome = waitForSplashGate({
+      appReady,
+      viewConditions: [never],
+      timeoutMs: 3000,
+    });
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    resolveAppReady();
+    await vi.advanceTimersByTimeAsync(2999);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(outcome).resolves.toBe('timeout');
+  });
+
+  it('treats a rejected appReady as settled so the splash can lift', async () => {
+    const failed = Promise.reject(new Error('query failed'));
+
+    const outcome = waitForSplashGate({
+      appReady: failed,
+      viewConditions: [Promise.resolve()],
+      timeoutMs: 3000,
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(outcome).resolves.toBe('ready');
   });
 });

@@ -46,9 +46,9 @@ import {
 } from '@renderer/lib/boot/boot-splash';
 import {
   appQueriesSettled,
-  raceSplashGate,
   SPLASH_GATE_TIMEOUT_MS,
   waitForActiveProjectContext,
+  waitForSplashGate,
 } from '@renderer/lib/boot/splash-gate';
 import { wireExternalLinkRequests } from '@renderer/lib/external-link-requests';
 import { getDesktopWireClient } from '@renderer/lib/runtime/desktop-wire-client';
@@ -168,10 +168,11 @@ async function bootstrap() {
     hydrateProjectContext: (projectId) => getProjectManagerStore().hydrateProjectContext(projectId),
   });
 
-  const gate = raceSplashGate(
-    [sidebarInitialized, activeProjectReady, appQueriesSettled()],
-    SPLASH_GATE_TIMEOUT_MS
-  );
+  const gate = waitForSplashGate({
+    appReady: appQueriesSettled(),
+    viewConditions: [sidebarInitialized, activeProjectReady],
+    timeoutMs: SPLASH_GATE_TIMEOUT_MS,
+  });
 
   // Render immediately behind the splash; the gate only decides when the
   // splash lifts. Avoid double-mount in dev which can duplicate PTY sessions.

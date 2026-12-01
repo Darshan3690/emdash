@@ -1,10 +1,11 @@
 /**
  * The boot splash gate: decides when the single boot loading state ends.
  *
- * The splash lifts when the last-active view can render — mementos and
- * navigation restored, the session/onboarding queries answered, and the one
- * Project that view needs hydrated from desktop state — raced against a short
- * timer. Host readiness and attachment continue independently behind the gate.
+ * The splash stays up until the app's session/onboarding queries settle
+ * (protected by the 60 s main-process boot watchdog), then races view
+ * restoration — mementos, navigation, and the active Project desktop context —
+ * against a short timer. Host readiness and attachment continue independently
+ * behind the gate.
  */
 
 export type SplashGateOutcome = 'ready' | 'timeout';
@@ -27,6 +28,20 @@ export function raceSplashGate(
       resolve('ready');
     });
   });
+}
+
+/**
+ * Holds the splash until `appReady` settles so a slow backend never lifts the
+ * splash into an empty shell, then bounds remaining view hydration with
+ * `timeoutMs`.
+ */
+export async function waitForSplashGate(options: {
+  appReady: Promise<unknown>;
+  viewConditions: readonly Promise<unknown>[];
+  timeoutMs: number;
+}): Promise<SplashGateOutcome> {
+  await options.appReady.catch(() => {});
+  return raceSplashGate(options.viewConditions, options.timeoutMs);
 }
 
 export async function waitForActiveProjectContext(options: {
